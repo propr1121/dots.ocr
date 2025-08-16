@@ -127,6 +127,12 @@ const getSubscription = async (req, res) => {
   try {
     const { user } = req;
 
+    // Get enterprise billing summary if applicable
+    let enterpriseBilling = null;
+    if (user.subscriptionTier === 'enterprise') {
+      enterpriseBilling = stripeService.getEnterpriseBillingSummary(user);
+    }
+
     res.status(200).json({
       status: 'success',
       data: {
@@ -145,7 +151,8 @@ const getSubscription = async (req, res) => {
             enterpriseUsage: user.usage.enterpriseUsage,
             hasFreeCredits: user.hasFreeCredits,
             hasProCredits: user.hasProCredits
-          }
+          },
+          enterpriseBilling
         }
       }
     });
@@ -154,6 +161,47 @@ const getSubscription = async (req, res) => {
     res.status(500).json({
       status: 'error',
       message: 'Error retrieving subscription details',
+      error: error.message
+    });
+  }
+};
+
+/**
+ * Get enterprise billing details
+ */
+const getEnterpriseBilling = async (req, res) => {
+  try {
+    const { user } = req;
+
+    if (user.subscriptionTier !== 'enterprise') {
+      return res.status(403).json({
+        status: 'fail',
+        message: 'Enterprise subscription required'
+      });
+    }
+
+    const billingSummary = stripeService.getEnterpriseBillingSummary(user);
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        billing: billingSummary,
+        explanation: {
+          minimumCharge: 99,
+          volumePricing: [
+            { range: '1-100 calls', rate: '$0.05 per call' },
+            { range: '101-1,000 calls', rate: '$0.03 per call' },
+            { range: '1,000+ calls', rate: '$0.01 per call' }
+          ],
+          billingModel: 'You pay either the $99 monthly minimum OR your usage-based charges, whichever is higher.'
+        }
+      }
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      status: 'error',
+      message: 'Error retrieving enterprise billing details',
       error: error.message
     });
   }
@@ -200,5 +248,6 @@ module.exports = {
   reactivateSubscription,
   createBillingPortal,
   getSubscription,
+  getEnterpriseBilling,
   handleWebhook
 };

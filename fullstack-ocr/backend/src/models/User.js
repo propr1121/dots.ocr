@@ -73,6 +73,22 @@ const userSchema = new mongoose.Schema({
       default: 0
     }
   },
+  enterpriseBilling: {
+    currentPeriodStart: Date,
+    currentPeriodEnd: Date,
+    usageThisPeriod: {
+      type: Number,
+      default: 0
+    },
+    lastInvoiceAmount: {
+      type: Number,
+      default: 0
+    },
+    minimumChargeApplied: {
+      type: Boolean,
+      default: false
+    }
+  },
   apiKey: {
     type: String,
     unique: true,
@@ -134,6 +150,38 @@ userSchema.virtual('hasProCredits').get(function() {
   return this.usage.proCreditsUsed < 30;
 });
 
+// Virtual for enterprise billing summary
+userSchema.virtual('enterpriseBillingSummary').get(function() {
+  if (this.subscriptionTier !== 'enterprise') return null;
+  
+  // Calculate usage cost using the same logic as StripeService
+  const calculateCost = (usageCount) => {
+    let cost = 0;
+    if (usageCount <= 100) {
+      cost = usageCount * 5; // $0.05 per call
+    } else if (usageCount <= 1000) {
+      cost = (100 * 5) + ((usageCount - 100) * 3); // $0.03 per call after 100
+    } else {
+      cost = (100 * 5) + (900 * 3) + ((usageCount - 1000) * 1); // $0.01 per call after 1000
+    }
+    return cost;
+  };
+  
+  const usageCost = calculateCost(this.usage.enterpriseUsage);
+  const minimumCharge = 9900; // $99.00 in cents
+  const finalAmount = Math.max(usageCost, minimumCharge);
+  
+  return {
+    usageCount: this.usage.enterpriseUsage,
+    usageCost: usageCost / 100,
+    minimumCharge: minimumCharge / 100,
+    finalAmount: finalAmount / 100,
+    isMinimumApplied: usageCost < minimumCharge,
+    currentPeriodStart: this.enterpriseBilling?.currentPeriodStart,
+    currentPeriodEnd: this.enterpriseBilling?.currentPeriodEnd,
+  };
+});
+
 // Pre-save middleware to hash password
 userSchema.pre('save', async function(next) {
   if (!this.isModified('password')) return next();
@@ -176,6 +224,25 @@ userSchema.methods.resetProCreditsIfNeeded = function() {
   return Promise.resolve(this);
 };
 
+// Instance method to reset enterprise billing period
+userSchema.methods.resetEnterpriseBillingPeriod = function() {
+  if (this.subscriptionTier !== 'enterprise') return Promise.resolve(this);
+  
+  const now = new Date();
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  
+  this.usage.enterpriseUsage = 0;
+  this.enterpriseBilling = {
+    currentPeriodStart: now,
+    currentPeriodEnd: nextMonth,
+    usageThisPeriod: 0,
+    lastInvoiceAmount: 9900, // $99.00 minimum
+    minimumChargeApplied: true
+  };
+  
+  return this.save();
+};
+
 // Instance method to use credits
 userSchema.methods.useCredit = async function(creditType = 'free') {
   if (creditType === 'free') {
@@ -192,6 +259,9 @@ userSchema.methods.useCredit = async function(creditType = 'free') {
     this.usage.proCreditsUsed += 1;
   } else if (creditType === 'enterprise') {
     this.usage.enterpriseUsage += 1;
+    if (this.enterpriseBilling) {
+      this.enterpriseBilling.usageThisPeriod += 1;
+    }
   }
   
   return this.save();

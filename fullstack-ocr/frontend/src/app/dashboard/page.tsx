@@ -227,6 +227,15 @@ export default function DashboardPage() {
                   </div>
                 </div>
               </div>
+              {user?.subscriptionTier === 'enterprise' && (
+                <div className="bg-gray-50 px-5 py-3">
+                  <div className="text-sm">
+                    <span className="text-gray-600">
+                      Enterprise Usage: {creditsInfo?.enterpriseUsage || 0} calls
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

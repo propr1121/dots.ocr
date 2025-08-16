@@ -22,6 +22,7 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
+  const [enterpriseBilling, setEnterpriseBilling] = useState(null);
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
     newPassword: '',
@@ -41,8 +42,22 @@ export default function SettingsPage() {
     }
   };
 
+  const fetchEnterpriseBilling = async () => {
+    if (user?.subscriptionTier === 'enterprise') {
+      try {
+        const response = await subscriptionAPI.getSubscription();
+        if (response.data.status === 'success' && response.data.data.subscription.enterpriseBilling) {
+          setEnterpriseBilling(response.data.data.subscription.enterpriseBilling);
+        }
+      } catch (error) {
+        console.error('Failed to fetch enterprise billing:', error);
+      }
+    }
+  };
+
   useEffect(() => {
     fetchApiKey();
+    fetchEnterpriseBilling();
   }, [user?.subscriptionTier]);
 
   const handleUpgradeToPro = async () => {
@@ -204,7 +219,7 @@ export default function SettingsPage() {
                   <p className="text-sm text-gray-600">
                     {user?.subscriptionTier === 'free' && 'Free plan with 1 document every 24 hours'}
                     {user?.subscriptionTier === 'pro' && 'Pro plan with 30 documents per month - $19.99/month'}
-                    {user?.subscriptionTier === 'enterprise' && 'Enterprise plan with unlimited API access'}
+                    {user?.subscriptionTier === 'enterprise' && 'Enterprise plan - $99/month minimum OR pay-as-you-go (whichever is higher)'}
                   </p>
                 </div>
                 <div className="flex items-center">
@@ -260,12 +275,86 @@ export default function SettingsPage() {
             </div>
           </motion.div>
 
-          {/* API Key Section (Enterprise only) */}
+          {/* Enterprise Billing Section */}
           {user?.subscriptionTier === 'enterprise' && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.2 }}
+              className="bg-white shadow rounded-lg mb-6"
+            >
+              <div className="px-6 py-4 border-b border-gray-200">
+                <h2 className="text-lg font-medium text-gray-900 flex items-center">
+                  <CreditCardIcon className="h-5 w-5 mr-2" />
+                  Enterprise Billing
+                </h2>
+              </div>
+              <div className="p-6">
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="bg-gray-50 rounded-lg p-4">
+                    <dt className="text-sm font-medium text-gray-500">Current Usage</dt>
+                    <dd className="mt-1 text-2xl font-semibold text-gray-900">
+                      {enterpriseBilling?.usageCount || 0}
+                    </dd>
+                    <p className="text-xs text-gray-600 mt-1">API calls this month</p>
+                  </div>
+                  
+                  <div className="bg-gray-50 rounded-lg p-4">
+                    <dt className="text-sm font-medium text-gray-500">Usage Cost</dt>
+                    <dd className="mt-1 text-2xl font-semibold text-gray-900">
+                      ${enterpriseBilling?.usageCost?.toFixed(2) || '0.00'}
+                    </dd>
+                    <p className="text-xs text-gray-600 mt-1">Based on volume pricing</p>
+                  </div>
+                  
+                  <div className="bg-gray-50 rounded-lg p-4">
+                    <dt className="text-sm font-medium text-gray-500">Monthly Minimum</dt>
+                    <dd className="mt-1 text-2xl font-semibold text-gray-900">
+                      ${enterpriseBilling?.minimumCharge?.toFixed(2) || '99.00'}
+                    </dd>
+                    <p className="text-xs text-gray-600 mt-1">Base monthly charge</p>
+                  </div>
+                  
+                  <div className="bg-indigo-50 rounded-lg p-4">
+                    <dt className="text-sm font-medium text-indigo-600">You'll Pay</dt>
+                    <dd className="mt-1 text-2xl font-semibold text-indigo-900">
+                      ${enterpriseBilling?.finalAmount?.toFixed(2) || '99.00'}
+                    </dd>
+                    <p className="text-xs text-indigo-600 mt-1">
+                      {enterpriseBilling?.isMinimumApplied ? 'Minimum applied' : 'Usage-based'}
+                    </p>
+                  </div>
+                </div>
+                
+                <div className="mt-6 bg-blue-50 border border-blue-200 rounded-md p-4">
+                  <div className="flex">
+                    <div className="flex-shrink-0">
+                      <CheckCircleIcon className="h-5 w-5 text-blue-400" />
+                    </div>
+                    <div className="ml-3">
+                      <h3 className="text-sm font-medium text-blue-800">Enterprise Pricing Model</h3>
+                      <div className="mt-2 text-sm text-blue-700">
+                        <p className="mb-2">You pay either the $99 monthly minimum OR your usage-based charges, whichever is higher.</p>
+                        <p className="font-medium">Volume Pricing:</p>
+                        <ul className="list-disc list-inside mt-1 space-y-1">
+                          <li>1-100 calls: $0.05 per call</li>
+                          <li>101-1,000 calls: $0.03 per call</li>
+                          <li>1,000+ calls: $0.01 per call</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+          {/* API Key Section (Enterprise only) */}
+          {user?.subscriptionTier === 'enterprise' && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, delay: 0.3 }}
               className="bg-white shadow rounded-lg mb-6"
             >
               <div className="px-6 py-4 border-b border-gray-200">
@@ -326,7 +415,7 @@ export default function SettingsPage() {
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.3 }}
+            transition={{ duration: 0.6, delay: 0.4 }}
             className="bg-white shadow rounded-lg"
           >
             <div className="px-6 py-4 border-b border-gray-200">

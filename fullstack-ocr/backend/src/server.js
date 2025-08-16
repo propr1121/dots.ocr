@@ -156,9 +156,9 @@ app.get('/api/v1/docs', (req, res) => {
           features: ['Advanced OCR', 'Priority processing', 'Monthly reset', 'Dashboard access']
         },
         enterprise: {
-          description: 'Pay-as-you-go API',
-          price: '$0.01-0.05 per document',
-          features: ['Volume pricing', 'API access', 'Custom integration', 'Enterprise support']
+          description: 'Enterprise API with minimum charge',
+          price: '$99/month minimum OR pay-as-you-go',
+          features: ['$99/month base charge', 'Volume pricing: $0.05-$0.01', 'API access', 'Custom integration', 'Enterprise support']
         }
       }
     }

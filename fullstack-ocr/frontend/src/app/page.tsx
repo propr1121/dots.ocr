@@ -73,12 +73,13 @@ const pricingTiers = [
   },
   {
     name: 'Enterprise',
-    price: '$0.01-0.05',
-    period: 'per document',
+    price: '$99',
+    period: 'per month minimum',
     description: 'For businesses with high-volume needs',
     features: [
+      '$99/month minimum OR pay-as-you-go',
+      'Volume pricing: $0.05, $0.03, $0.01 per document',
       'Unlimited API access',
-      'Volume-based pricing',
       'Custom integrations',
       'Webhook support',
       '99.9% uptime SLA',

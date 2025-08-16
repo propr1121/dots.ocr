@@ -13,7 +13,7 @@ A powerful, full-stack web application for OCR document processing with multilin
 ### 💰 Subscription Tiers
 - **Free**: 1 document every 24 hours
 - **Pro ($19.99/month)**: 30 documents per month
-- **Enterprise**: Pay-as-you-go API ($0.01-0.05 per document)
+- **Enterprise**: $99/month minimum OR pay-as-you-go ($0.01-0.05 per document)
 
 ### 🔧 Technical Features
 - **Modern Tech Stack**: Next.js, Node.js, MongoDB, Stripe

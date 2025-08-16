@@ -11,6 +11,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), subscriptionC
 router.use(protect);
 
 router.get('/', subscriptionController.getSubscription);
+router.get('/enterprise-billing', subscriptionController.getEnterpriseBilling);
 router.post('/create', subscriptionController.createSubscription);
 router.patch('/cancel', subscriptionController.cancelSubscription);
 router.patch('/reactivate', subscriptionController.reactivateSubscription);

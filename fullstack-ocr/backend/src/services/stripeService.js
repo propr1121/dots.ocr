@@ -5,6 +5,7 @@ class StripeService {
   constructor() {
     this.proPriceId = process.env.STRIPE_PRO_PRICE_ID; // Set in environment
     this.enterprisePriceId = process.env.STRIPE_ENTERPRISE_PRICE_ID; // Set in environment
+    this.enterpriseMinimumCharge = 9900; // $99.00 in cents
   }
 
   /**
@@ -82,6 +83,17 @@ class StripeService {
       
       if (subscription.current_period_end) {
         user.subscriptionEndDate = new Date(subscription.current_period_end * 1000);
+      }
+
+      // Initialize enterprise billing if enterprise tier
+      if (tier === 'enterprise') {
+        user.enterpriseBilling = {
+          currentPeriodStart: new Date(subscription.created * 1000),
+          currentPeriodEnd: new Date(subscription.current_period_end * 1000),
+          usageThisPeriod: 0,
+          lastInvoiceAmount: this.enterpriseMinimumCharge,
+          minimumChargeApplied: true
+        };
       }
 
       await user.save();
@@ -185,6 +197,9 @@ class StripeService {
         case 'invoice.payment_failed':
           await this.handlePaymentFailed(event.data.object);
           break;
+        case 'invoice.upcoming':
+          await this.handleUpcomingInvoice(event.data.object);
+          break;
         default:
           console.log(`Unhandled event type: ${event.type}`);
       }
@@ -209,6 +224,17 @@ class StripeService {
     // Reset credits if subscription renewed
     if (subscription.status === 'active') {
       await user.resetProCreditsIfNeeded();
+      
+      // Reset enterprise billing period if enterprise
+      if (user.subscriptionTier === 'enterprise') {
+        user.enterpriseBilling = {
+          currentPeriodStart: new Date(subscription.current_period_start * 1000),
+          currentPeriodEnd: new Date(subscription.current_period_end * 1000),
+          usageThisPeriod: 0,
+          lastInvoiceAmount: this.enterpriseMinimumCharge,
+          minimumChargeApplied: true
+        };
+      }
     }
 
     await user.save();
@@ -226,6 +252,7 @@ class StripeService {
     user.subscriptionStatus = 'canceled';
     user.subscriptionId = null;
     user.subscriptionEndDate = null;
+    user.enterpriseBilling = undefined;
 
     await user.save();
   }
@@ -240,6 +267,14 @@ class StripeService {
       if (user) {
         // Reset monthly credits on successful payment
         await user.resetProCreditsIfNeeded();
+        
+        // Update enterprise billing if applicable
+        if (user.subscriptionTier === 'enterprise' && user.enterpriseBilling) {
+          user.enterpriseBilling.lastInvoiceAmount = invoice.amount_paid;
+          user.enterpriseBilling.usageThisPeriod = 0;
+          user.enterpriseBilling.minimumChargeApplied = invoice.amount_paid === this.enterpriseMinimumCharge;
+          await user.save();
+        }
       }
     }
   }
@@ -254,6 +289,32 @@ class StripeService {
       if (user) {
         user.subscriptionStatus = 'past_due';
         await user.save();
+      }
+    }
+  }
+
+  /**
+   * Handle upcoming invoice webhook for enterprise billing
+   * @param {Object} invoice - Stripe invoice object
+   */
+  async handleUpcomingInvoice(invoice) {
+    if (invoice.subscription) {
+      const user = await User.findOne({ subscriptionId: invoice.subscription });
+      if (user && user.subscriptionTier === 'enterprise') {
+        // Calculate usage-based charges for the current period
+        const usageCost = this.calculateEnterpriseCost(user.usage.enterpriseUsage);
+        const finalAmount = Math.max(usageCost, this.enterpriseMinimumCharge);
+        
+        // Create usage-based invoice items if usage exceeds minimum
+        if (usageCost > this.enterpriseMinimumCharge) {
+          await stripe.invoiceItems.create({
+            customer: user.customerId,
+            amount: usageCost - this.enterpriseMinimumCharge,
+            currency: 'usd',
+            description: `API Usage Overage - ${user.usage.enterpriseUsage} calls (${usageCost/100} total, ${this.enterpriseMinimumCharge/100} base)`,
+            subscription: invoice.subscription,
+          });
+        }
       }
     }
   }
@@ -279,25 +340,62 @@ class StripeService {
   }
 
   /**
-   * Create an invoice for enterprise usage
+   * Get enterprise billing summary for current period
+   * @param {Object} user - User object
+   * @returns {Object} Billing summary
+   */
+  getEnterpriseBillingSummary(user) {
+    if (user.subscriptionTier !== 'enterprise') {
+      return null;
+    }
+
+    const usageCost = this.calculateEnterpriseCost(user.usage.enterpriseUsage);
+    const minimumCharge = this.enterpriseMinimumCharge;
+    const finalAmount = Math.max(usageCost, minimumCharge);
+    
+    return {
+      usageCount: user.usage.enterpriseUsage,
+      usageCost: usageCost / 100, // Convert to dollars
+      minimumCharge: minimumCharge / 100, // Convert to dollars
+      finalAmount: finalAmount / 100, // Convert to dollars
+      isMinimumApplied: usageCost < minimumCharge,
+      currentPeriodStart: user.enterpriseBilling?.currentPeriodStart,
+      currentPeriodEnd: user.enterpriseBilling?.currentPeriodEnd,
+    };
+  }
+
+  /**
+   * Create an invoice for enterprise usage (manual billing)
    * @param {Object} user - User object
    * @param {number} usageCount - Number of API calls
    * @returns {Promise<Object>} Stripe invoice
    */
   async createEnterpriseInvoice(user, usageCount) {
     try {
-      const cost = this.calculateEnterpriseCost(usageCount);
+      const usageCost = this.calculateEnterpriseCost(usageCount);
+      const finalAmount = Math.max(usageCost, this.enterpriseMinimumCharge);
       
-      const invoiceItem = await stripe.invoiceItems.create({
+      // Create invoice items
+      await stripe.invoiceItems.create({
         customer: user.customerId,
-        amount: cost,
+        amount: this.enterpriseMinimumCharge,
         currency: 'usd',
-        description: `API Usage - ${usageCount} calls`,
+        description: 'Enterprise Plan - Base Monthly Charge',
       });
+
+      if (usageCost > this.enterpriseMinimumCharge) {
+        await stripe.invoiceItems.create({
+          customer: user.customerId,
+          amount: usageCost - this.enterpriseMinimumCharge,
+          currency: 'usd',
+          description: `API Usage Overage - ${usageCount} calls`,
+        });
+      }
 
       const invoice = await stripe.invoices.create({
         customer: user.customerId,
         auto_advance: true,
+        description: `Enterprise API Usage - ${usageCount} calls, $${finalAmount/100} total`,
       });
 
       return invoice;
